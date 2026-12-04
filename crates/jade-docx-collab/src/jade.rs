@@ -1185,7 +1185,11 @@ impl Materializer<DocxModel> for JadeDocx {
                 DocxEffect::ReplyToComment { reply, .. } => Some(reply),
                 _ => None,
             };
-            let before: BTreeSet<String> = self.word.comments.keys().cloned().collect();
+            let before = if created.is_some() {
+                self.word.comments.keys().cloned().collect()
+            } else {
+                BTreeSet::new()
+            };
             let unlisted = matches!(
                 effect,
                 DocxEffect::AddComment { .. } | DocxEffect::ReplyToComment { .. }
