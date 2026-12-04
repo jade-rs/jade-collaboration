@@ -704,6 +704,16 @@ pub struct TextFormat {
     pub change: FormatChange,
 }
 
+/// Active attributes for one character, sorted by the document's attribute order.
+fn attributes_for(
+    marked: &BTreeMap<(Id, MarkKey), Option<FormatChange>>,
+    id: Id,
+) -> impl Iterator<Item = (MarkKey, &FormatChange)> {
+    marked
+        .range((id, MarkKey::Bold)..=(id, MarkKey::Highlight))
+        .filter_map(|((_, key), value)| value.as_ref().map(|value| (*key, value)))
+}
+
 /// One paragraph as the model walks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paragraph {
@@ -2377,11 +2387,10 @@ impl DocxModel {
             return out;
         }
         for paragraph in self.paragraphs() {
-            for c in &paragraph.chars {
-                for key in MarkKey::ALL {
-                    if let Some(Some(change)) = marked.get(&(*c, key)) {
-                        out.entry(*c).or_default().push(change.clone());
-                    }
+            for id in paragraph.chars {
+                let mut attributes = attributes_for(&marked, id).peekable();
+                if attributes.peek().is_some() {
+                    out.insert(id, attributes.map(|(_, change)| change.clone()).collect());
                 }
             }
         }
@@ -2398,30 +2407,26 @@ impl DocxModel {
             return out;
         }
         for paragraph in self.paragraphs() {
-            for key in MarkKey::ALL {
-                let mut run: Option<TextFormat> = None;
-                let mut offset = 0;
-                for (ch, c) in paragraph.text.chars().zip(&paragraph.chars) {
-                    let next = offset + ch.len_utf8();
-                    match marked.get(&(*c, key)) {
-                        Some(Some(change)) => match &mut run {
-                            Some(r) if r.end == offset && r.change == *change => r.end = next,
-                            _ => {
-                                out.extend(run.take());
-                                run = Some(TextFormat {
-                                    paragraph: paragraph.at.clone(),
-                                    start: offset,
-                                    end: next,
-                                    change: change.clone(),
-                                });
-                            }
-                        },
-                        _ => out.extend(run.take()),
+            let mut runs = BTreeMap::<MarkKey, Vec<TextFormat>>::new();
+            for ((start, ch), id) in paragraph.text.char_indices().zip(paragraph.chars) {
+                let end = start + ch.len_utf8();
+                for (key, change) in attributes_for(&marked, id) {
+                    let spans = runs.entry(key).or_default();
+                    if let Some(previous) = spans.last_mut() {
+                        if previous.end == start && previous.change == *change {
+                            previous.end = end;
+                            continue;
+                        }
                     }
-                    offset = next;
+                    spans.push(TextFormat {
+                        paragraph: paragraph.at.clone(),
+                        start,
+                        end,
+                        change: change.clone(),
+                    });
                 }
-                out.extend(run);
             }
+            out.extend(runs.into_values().flatten());
         }
         out
     }

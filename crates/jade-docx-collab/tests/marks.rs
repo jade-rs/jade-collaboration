@@ -128,6 +128,40 @@ fn character_formatting_resolves_to_a_convergent_mark() {
 }
 
 #[test]
+fn formatting_groups_attributes_in_order_across_a_cleared_utf8_character() {
+    let mut model = DocxModel::from_paragraphs(&["あé字"]);
+    intent(&mut model, format(0, 0, 0, 8, bold()), 1);
+    intent(&mut model, format(0, 0, 0, 8, italic()), 2);
+    intent(
+        &mut model,
+        format(0, 3, 0, 5, FormatChange::ClearFormatting),
+        3,
+    );
+
+    let paragraphs = model.paragraphs();
+    let chars = &paragraphs[0].chars;
+    let attributes = model.character_formats();
+    assert_eq!(attributes[&chars[0]], [bold(), italic()]);
+    assert!(!attributes.contains_key(&chars[1]));
+    assert_eq!(attributes[&chars[2]], [bold(), italic()]);
+    let ranges = [
+        (0, 3, bold()),
+        (5, 8, bold()),
+        (0, 3, italic()),
+        (5, 8, italic()),
+    ];
+    assert_eq!(
+        model.formatting(),
+        ranges.map(|(start, end, change)| TextFormat {
+            paragraph: ParagraphStory::Body { index: 0 },
+            start,
+            end,
+            change,
+        })
+    );
+}
+
+#[test]
 fn typing_at_the_end_of_bold_text_is_bold_and_before_it_is_not() {
     let mut model = DocxModel::from_paragraphs(&["hello world", "next"]);
     intent(&mut model, format(0, 6, 0, 11, bold()), 1);
