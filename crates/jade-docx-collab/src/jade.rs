@@ -10,7 +10,7 @@ use jade_docx_document_core::document::{BodyElement, Note, Table};
 use jade_docx_document_core::headless_api::apply_headless_commands_to_document;
 use jade_docx_document_core::selection::TextPosition;
 use jade_docx_document_core::word_document::{
-    DocxExportError, ParagraphAnchorKind, ParagraphStory, WordDocument,
+    DocxExportError, ParagraphAnchorKind, ParagraphStory, RevisionSession, WordDocument,
 };
 use jade_docx_document_core::Options;
 use jade_docx_headless_api::{
@@ -517,15 +517,14 @@ impl JadeDocx {
         let Some(session) = session else {
             return self.run(command);
         };
-        self.run(HeadlessCommand::StartChangeTracking {
+        self.word.set_revision_session(Some(RevisionSession {
             author: session.author.clone(),
-            initials: None,
             date: session.date.clone(),
             date_utc: None,
-        })?;
+        }));
         let result = self.run(command);
-        let stopped = self.run(HeadlessCommand::StopChangeTracking);
-        result.and(stopped)
+        self.word.set_revision_session(None);
+        result
     }
 
     /// Accepts (`accept`) or rejects the deletion (`deletion`) or the
